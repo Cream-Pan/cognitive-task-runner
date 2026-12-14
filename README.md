@@ -1,5 +1,12 @@
 # Task App
 
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)
+
 6種類の認知課題を固定条件で実施し，課題・刺激・回答の時刻を記録する研究用Webアプリである．個別の課題を検証するモードと，6課題を続けて実施するモードを備える．
 
 React，TypeScript，Vite，Tailwind CSSで構成する．課題とログの処理はブラウザ内で実行する．外部の計測データとの照合に使えるローカル時刻をCSVに保存する．
@@ -29,7 +36,7 @@ React，TypeScript，Vite，Tailwind CSSで構成する．課題とログの処�
 Windows PowerShellで次を実行する．
 
 ```powershell
-cd -LiteralPath 'C:\Users\aaotk\Dropbox\xLab. Home\石井\WebApp\task-app'
+cd -LiteralPath 'path\to\task-app'
 npm ci
 npm run dev
 ```
