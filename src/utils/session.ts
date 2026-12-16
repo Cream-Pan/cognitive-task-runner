@@ -76,7 +76,7 @@ export interface SessionSnapshot {
     sessionId: string;
     environment: Record<string, string | number | boolean>;
   };
-  plan: { durationMs: number; tasks: TaskDefinition[]; phases: PlannedPhase[] };
+  plan: { durationMs: number; tasks: TaskDefinition[]; phases: (Omit<PlannedPhase, 'endMs'> & { endMs: number | null })[] };
   events: LogRow[];
   trials: LogRow[];
 }
@@ -97,11 +97,12 @@ export interface SessionView {
   sessionRemainingMs: number;
   phaseRemainingMs: number;
   restRemainingMs: number;
+  isFinalRest: boolean;
   answered: boolean;
   canAnswer: boolean;
   response: ResponseValue | null;
   completedTrials: number;
-  plannedTrialCount: number;
+  plannedTrialCount: number | null;
   pausedReason: string;
   progress: number;
 }
@@ -126,7 +127,7 @@ function makeSessionId(): string {
   return `task-${Date.now().toString(36)}-${++fallbackSequence}`;
 }
 
-/** A fixed active-time schedule. Wall time is used only for recorded timestamps. */
+/** An active-time schedule with fixed blocks and optional response-paced trials. Wall time is used only for recorded timestamps. */
 export class SessionEngine {
   state: SessionStatus = 'ready';
   revision = 0;
@@ -134,8 +135,9 @@ export class SessionEngine {
   readonly protocolVersion: string;
   readonly config: SessionConfig;
   readonly phases: PlannedPhase[] = [];
-  readonly durationMs: number;
-  readonly plannedTrialCount: number;
+  private duration = 0;
+  get durationMs(): number { return this.duration; }
+  readonly plannedTrialCount: number | null;
 
   private readonly taskBounds: TaskBounds[] = [];
   private readonly trialStarts = new Map<string, number>();
@@ -169,7 +171,9 @@ export class SessionEngine {
     let elapsed = 0;
     let count = 0;
     for (const [taskIndex, task] of this.config.tasks.entries()) {
-      if (!duration(task.durationMs) || !task.trials.length) throw new Error(`${task.name} の時間または試行数が不正です．`);
+      const untimed = task.selfPaced && config.mode === 'practice';
+      if (untimed && (config.tasks.length !== 1 || task.durationMs !== 0)) throw new Error('時間制限のない練習は単独で実施してください．');
+      if ((!untimed && !duration(task.durationMs)) || !task.trials.length) throw new Error(`${task.name} の時間または試行数が不正です．`);
       const taskStart = elapsed;
       const trialIds = new Set<string>();
       for (const [trialIndex, trial] of task.trials.entries()) {
@@ -181,6 +185,17 @@ export class SessionEngine {
         if (trial.correctAnswer !== null && !task.choices.some(c => c.value === trial.correctAnswer)) {
           throw new Error(`${trial.id} の正解に対応する選択肢がありません．`);
         }
+        if (task.selfPaced) {
+          const [fixation, stimulus] = trial.phases;
+          if (trial.phases.length !== 2 || fixation.kind !== 'fixation' || !duration(fixation.durationMs)
+            || fixation.acceptsResponse || fixation.showStimulus || fixation.startsResponseClock
+            || stimulus.kind !== 'stimulus' || stimulus.durationMs !== 0 || !stimulus.showStimulus
+            || !stimulus.acceptsResponse || !stimulus.startsResponseClock || !trial.correctAnswer) {
+            throw new Error(`${trial.id} の自己ペース試行の定義が不正です．`);
+          }
+          if (untimed) count++;
+          continue;
+        }
         this.trialStarts.set(this.trialKey(taskIndex, trialIndex), elapsed);
         for (const [phaseIndex, phase] of trial.phases.entries()) {
           if (!duration(phase.durationMs)) throw new Error(`${trial.id} のフェーズ時間が不正です．`);
@@ -189,6 +204,11 @@ export class SessionEngine {
         }
         this.trialEnds.set(this.trialKey(taskIndex, trialIndex), elapsed);
         count++;
+      }
+      if (task.selfPaced) {
+        // Only schedule the current problem. Later blocks keep their absolute boundaries.
+        elapsed += task.durationMs;
+        this.scheduleProblem(taskIndex, 0, taskStart, untimed ? Infinity : elapsed, this.phases.length);
       }
       const padding = task.endPaddingMs ?? 0;
       if (!Number.isFinite(padding) || padding < 0) throw new Error(`${task.name} の調整時間が不正です．`);
@@ -200,14 +220,52 @@ export class SessionEngine {
         throw new Error(`${task.name} の試行時間の合計が課題時間と一致しません．`);
       }
       this.phases[this.phases.length - 1].taskLast = true;
-      this.taskBounds.push({ startMs: taskStart, endMs: elapsed });
-      if (taskIndex < this.config.tasks.length - 1 && config.restMs > 0) {
+      this.taskBounds.push({ startMs: taskStart, endMs: untimed ? Infinity : elapsed });
+      if (config.mode === 'sequence' && config.restMs > 0) {
         this.phases.push({ taskIndex, trialIndex: -1, phaseIndex: -1, startMs: elapsed, endMs: elapsed + config.restMs, phase: { kind: 'rest', durationMs: config.restMs, showStimulus: false, acceptsResponse: false }, taskLast: false, trialLast: false });
         elapsed += config.restMs;
       }
     }
-    this.durationMs = elapsed;
-    this.plannedTrialCount = count;
+    this.duration = elapsed;
+    this.plannedTrialCount = config.mode !== 'practice' && config.tasks.some(task => task.selfPaced) ? null : count;
+  }
+
+  private scheduleProblem(taskIndex: number, trialIndex: number, startMs: number, deadline: number, insertAt: number): void {
+    const trial = this.config.tasks[taskIndex].trials[trialIndex];
+    // A trailing fixation is not a new trial if no time remains to display a problem.
+    if (!trial || startMs + trial.phases[0].durationMs >= deadline) {
+      this.phases.splice(insertAt, 0, {
+        taskIndex, trialIndex: -1, phaseIndex: -1, startMs, endMs: deadline, taskLast: true, trialLast: false,
+        phase: { kind: 'fixation', durationMs: deadline - startMs, showStimulus: false, acceptsResponse: false },
+      });
+      return;
+    }
+    const [fixation, stimulus] = trial.phases;
+    const onset = startMs + fixation.durationMs;
+    const key = this.trialKey(taskIndex, trialIndex);
+    this.trialStarts.set(key, startMs);
+    this.trialEnds.set(key, deadline);
+    this.phases.splice(insertAt, 0,
+      { taskIndex, trialIndex, phaseIndex: 0, phase: fixation, startMs, endMs: onset, trialLast: false, taskLast: false },
+      { taskIndex, trialIndex, phaseIndex: 1, phase: stimulus, startMs: onset, endMs: deadline, trialLast: true, taskLast: true },
+    );
+  }
+
+  private finishProblem(segment: PlannedPhase, now: number, epoch: number): void {
+    const { taskIndex, trialIndex } = segment;
+    const active = this.active(now);
+    const bounds = this.taskBounds[taskIndex];
+    segment.endMs = active;
+    this.trialEnds.set(this.trialKey(taskIndex, trialIndex), active);
+    const lastPractice = this.config.mode === 'practice' && trialIndex + 1 === this.config.tasks[taskIndex].trials.length;
+    segment.taskLast = lastPractice;
+    if (lastPractice) {
+      this.duration = bounds.endMs = active;
+    } else {
+      this.scheduleProblem(taskIndex, trialIndex + 1, active, bounds.endMs, this.phaseCursor + 1);
+    }
+    // The next phase here can only be a non-interactive fixation or the end of practice.
+    this.tick(now, epoch);
   }
 
   private trialKey(taskIndex: number, trialIndex: number): string { return `${taskIndex}:${trialIndex}`; }
@@ -302,7 +360,7 @@ export class SessionEngine {
       Trial_End_RecvJST: '',
       Trial_End_ActiveElapsed_ms: null,
       Actual_Trial_Duration_ms: null,
-      Planned_Trial_Duration_ms: this.trialEnds.get(key)! - this.trialStarts.get(key)!,
+      Planned_Trial_Duration_ms: this.config.tasks[segment.taskIndex].selfPaced ? null : this.trialEnds.get(key)! - this.trialStarts.get(key)!,
       Visible_Phases: 0,
       Skipped_Phases: 0,
       Timing_Tolerance_ms: TIMING_TOLERANCE_MS,
@@ -329,7 +387,7 @@ export class SessionEngine {
   }
 
   private canRespond(now: number, segment = this.current(), runtime = this.currentRuntime(segment)): boolean {
-    return this.state === 'running' && segment?.phase.acceptsResponse === true && this.active(now) < segment.endMs && Boolean(runtime && !runtime.finalized && !runtime.row.Response && runtime.responseOriginActiveMs !== null && runtime.skippedPhases === 0);
+    return this.state === 'running' && segment?.phase.acceptsResponse === true && this.active(now) < segment.endMs && Boolean(runtime && !runtime.finalized && !runtime.row.Response && runtime.responseOriginActiveMs !== null && (runtime.skippedPhases === 0 || this.config.tasks[segment.taskIndex].selfPaced));
   }
 
   private enter(segment: PlannedPhase, now: number, epoch: number): void {
@@ -347,7 +405,7 @@ export class SessionEngine {
       runtime.row.Visible_Phases = runtime.visiblePhases;
     }
     if (segment.phase.kind === 'rest') this.event('rest_start', now, epoch, segment, segment.startMs);
-    this.event('phase_start', now, epoch, segment, segment.startMs, { Planned_Phase_Duration_ms: segment.phase.durationMs });
+    this.event('phase_start', now, epoch, segment, segment.startMs, { Planned_Phase_Duration_ms: segment.phase.durationMs || null });
     if (segment.phase.showStimulus) {
       if (runtime && runtime.row.Stimulus_RecvJST === '') {
         runtime.row.Stimulus_RecvJST = formatRecvJST(new Date(epoch));
@@ -370,12 +428,15 @@ export class SessionEngine {
     const row = runtime.row;
     runtime.finalized = true;
     if (aborted) this.interrupt(runtime, 'aborted');
-    row.Status = aborted ? 'aborted' : runtime.visiblePhases === 0 ? 'skipped' : row.Interrupted ? 'interrupted' : row.Response ? 'answered' : row.Correct_Answer ? 'no_response' : 'completed';
+    const timeout = !aborted && this.config.tasks[segment.taskIndex].selfPaced && !row.Response && row.Stimulus_RecvJST;
+    if (timeout) this.interrupt(runtime, 'task_time_limit');
+    row.Status = timeout ? 'task_timeout' : aborted ? 'aborted' : runtime.visiblePhases === 0 ? 'skipped' : row.Interrupted ? 'interrupted' : row.Response ? 'answered' : row.Correct_Answer ? 'no_response' : 'completed';
     row.Trial_End_RecvJST = formatRecvJST(new Date(epoch));
     row.Trial_End_ActiveElapsed_ms = round(this.active(now));
     row.Actual_Trial_Duration_ms = runtime.observedStartActiveMs === null ? null : round(this.active(now) - runtime.observedStartActiveMs);
     this.completedTrials++;
-    this.event(aborted ? 'trial_abort' : runtime.visiblePhases === 0 ? 'trial_skipped' : 'trial_end', now, epoch, segment, this.trialEnds.get(this.trialKey(segment.taskIndex, segment.trialIndex))!, {
+    this.event(aborted ? 'trial_abort' : runtime.visiblePhases === 0 ? 'trial_skipped' : 'trial_end', now, epoch, segment,
+      this.config.tasks[segment.taskIndex].selfPaced && (aborted || row.Response) ? null : this.trialEnds.get(this.trialKey(segment.taskIndex, segment.trialIndex))!, {
       Status: row.Status,
       Response: row.Response,
       Response_Key: row.Response_Key,
@@ -389,19 +450,20 @@ export class SessionEngine {
   private endTask(segment: PlannedPhase, now: number, epoch: number): void {
     if (this.endedTasks.has(segment.taskIndex)) return;
     this.endedTasks.add(segment.taskIndex);
-    this.event('task_end', now, epoch, segment, this.taskBounds[segment.taskIndex].endMs);
+    this.event('task_end', now, epoch, segment, this.config.tasks[segment.taskIndex].durationMs ? this.taskBounds[segment.taskIndex].endMs : null);
   }
 
   private close(segment: PlannedPhase, now: number, epoch: number, aborted = false): void {
     const actualDuration = this.phaseEnteredActiveMs === null ? null : round(this.active(now) - this.phaseEnteredActiveMs);
-    const durationDeviation = actualDuration === null ? null : round(actualDuration - segment.phase.durationMs);
+    const durationDeviation = actualDuration === null || !segment.phase.durationMs ? null : round(actualDuration - segment.phase.durationMs);
+    const plannedEnd = aborted || (!segment.phase.durationMs && this.currentRuntime(segment)?.row.Response) ? null : segment.endMs;
     if (!aborted) {
       const runtime = this.currentRuntime(segment);
       this.inspectTiming(runtime, this.active(now) - segment.endMs);
       if (durationDeviation !== null) this.inspectTiming(runtime, durationDeviation);
     }
-    if (segment.phase.showStimulus) this.event('stimulus_offset', now, epoch, segment, aborted ? null : segment.endMs, { Actual_Phase_Duration_ms: actualDuration, Aborted: aborted });
-    this.event('phase_end', now, epoch, segment, aborted ? null : segment.endMs, { Actual_Phase_Duration_ms: actualDuration, Planned_Phase_Duration_ms: segment.phase.durationMs, Phase_Duration_Deviation_ms: aborted ? null : durationDeviation, Aborted: aborted });
+    if (segment.phase.showStimulus) this.event('stimulus_offset', now, epoch, segment, plannedEnd, { Actual_Phase_Duration_ms: actualDuration, Aborted: aborted });
+    this.event('phase_end', now, epoch, segment, plannedEnd, { Actual_Phase_Duration_ms: actualDuration, Planned_Phase_Duration_ms: segment.phase.durationMs || null, Phase_Duration_Deviation_ms: aborted ? null : durationDeviation, Aborted: aborted });
     if (segment.phase.kind === 'rest') this.event('rest_end', now, epoch, segment, aborted ? null : segment.endMs, { Aborted: aborted });
     if (segment.trialLast || aborted) this.finalizeTrial(segment, now, epoch, aborted);
     if (segment.taskLast && !aborted) this.endTask(segment, now, epoch);
@@ -417,7 +479,7 @@ export class SessionEngine {
       this.interrupt(runtime, 'phase_skipped');
     }
     this.event('phase_skipped', now, epoch, segment, segment.startMs, {
-      Planned_Phase_Duration_ms: segment.phase.durationMs,
+      Planned_Phase_Duration_ms: segment.phase.durationMs || null,
       Planned_Phase_End_ms: segment.endMs,
       Detail: 'The callback arrived after this phase ended; no display onset was observed.',
     });
@@ -463,8 +525,7 @@ export class SessionEngine {
     now = this.normalize(now, epoch);
     const segment = this.current();
     const runtime = this.currentRuntime();
-    // Only the animation-frame tick may enter/render a phase. An input callback
-    // must not fabricate a new onset or answer a newly scheduled trial.
+    // Never advance to an unrendered response window to accept a key.
     if (!this.canRespond(now, segment, runtime) || !segment || !runtime || runtime.responseOriginActiveMs === null) return false;
     if (!this.config.tasks[segment.taskIndex].choices.some(choice => choice.value === value)) return false;
     const row = runtime.row;
@@ -479,6 +540,7 @@ export class SessionEngine {
     this.event('response', now, epoch, segment, null, {
       Response: value, Response_Key: key, Correct: row.Correct, Reaction_Time_ms: row.Reaction_Time_ms,
     });
+    if (this.config.tasks[segment.taskIndex].selfPaced) this.finishProblem(segment, now, epoch);
     return true;
   }
 
@@ -525,7 +587,7 @@ export class SessionEngine {
   view(now: number): SessionView {
     const segment = this.current();
     const active = this.active(now);
-    const elapsed = Math.min(this.durationMs, active);
+    const elapsed = this.durationMs ? Math.min(this.durationMs, active) : active;
     const taskIndex = segment?.taskIndex ?? Math.max(0, this.config.tasks.length - 1);
     const task = segment ? this.config.tasks[taskIndex] : null;
     const bounds = this.taskBounds[taskIndex];
@@ -544,10 +606,11 @@ export class SessionEngine {
       trialIndex: segment?.trialIndex ?? -1,
       phaseIndex: segment?.phaseIndex ?? -1,
       taskElapsedMs: taskElapsed,
-      taskRemainingMs: (bounds.endMs - bounds.startMs) - taskElapsed,
+      taskRemainingMs: Number.isFinite(bounds.endMs) ? (bounds.endMs - bounds.startMs) - taskElapsed : 0,
       sessionElapsedMs: elapsed,
-      sessionRemainingMs: this.durationMs - elapsed,
-      phaseRemainingMs: remaining,
+      sessionRemainingMs: Math.max(0, this.durationMs - elapsed),
+      phaseRemainingMs: Number.isFinite(remaining) ? remaining : 0,
+      isFinalRest: segment?.phase.kind === 'rest' && taskIndex === this.config.tasks.length - 1,
       restRemainingMs: segment?.phase.kind === 'rest' ? remaining : 0,
       answered: Boolean(runtime?.row.Response),
       canAnswer: this.canRespond(now, segment, runtime),
@@ -580,7 +643,10 @@ export class SessionEngine {
         sessionId: this.sessionId,
         environment: this.config.environment ?? {},
       },
-      plan: { durationMs: this.durationMs, tasks: this.config.tasks, phases: this.phases },
+      plan: {
+        durationMs: this.durationMs, tasks: this.config.tasks,
+        phases: this.phases.map(phase => Number.isFinite(phase.endMs) ? phase : { ...phase, endMs: null }),
+      },
       events: this.events,
       trials: this.rows,
     });

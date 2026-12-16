@@ -57,13 +57,12 @@ export function SpatialStimulus({ trial, phase }: StimulusProps) {
       />
     </g>}
     {stimulus.kind === 'cube-folding' && <>
-      <Fixation />
+      {!phase.showStimulus && <Fixation />}
       {phase.showStimulus && (() => {
         const size = 42;
         const maxX = Math.max(...stimulus.cells.map(cell => cell.x));
         const maxY = Math.max(...stimulus.cells.map(cell => cell.y));
-        const visualCenter = stimulus.visualField === 'left' ? 225 : 675;
-        const originX = visualCenter - (maxX + 1) * size / 2;
+        const originX = centerX - (maxX + 1) * size / 2;
         const originY = centerY - (maxY + 1) * size / 2;
         return <g transform={`translate(${originX} ${originY})`} data-visual-field={stimulus.visualField}>
           <defs>

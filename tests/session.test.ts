@@ -34,11 +34,11 @@ test('RecvJST uses local calendar fields with fixed-width milliseconds', () => {
   assert.throws(() => formatRecvJST(new Date('invalid')), RangeError);
 });
 
-test('fixed task durations include rests only between tasks', () => {
+test('sequences include a rest after each task including the last', () => {
   const session = engine([choiceTask('landmark'), choiceTask('cube-folding')], 180);
-  assert.equal(session.durationMs, 2180);
+  assert.equal(session.durationMs, 2360);
   assert.equal(session.plannedTrialCount, 4);
-  assert.equal(session.phases.filter(phase => phase.phase.kind === 'rest').length, 1);
+  assert.equal(session.phases.filter(phase => phase.phase.kind === 'rest').length, 2);
   session.start(0, epoch);
   for (const time of [100, 300, 500, 600, 800, 1000]) session.tick(time, epoch + time);
   assert.equal(session.view(1000).phase?.kind, 'rest');
@@ -48,6 +48,9 @@ test('fixed task durations include rests only between tasks', () => {
   assert.equal(session.view(1180).taskIndex, 1);
   assert.equal(session.view(1180).taskElapsedMs, 0);
   for (const time of [1280, 1480, 1680, 1780, 1980, 2180]) session.tick(time, epoch + time);
+  assert.equal(session.view(2180).isFinalRest, true);
+  assert.equal(session.view(2180).restRemainingMs, 180);
+  session.tick(2360, epoch + 2360);
   assert.equal(session.state, 'completed');
   assert.equal(session.view(4000).sessionRemainingMs, 0);
   const snapshot = session.exportSnapshot();

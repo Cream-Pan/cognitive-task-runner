@@ -18,7 +18,7 @@ export type Stimulus =
   | { kind: 'letter-fluency'; letter: string }
   | { kind: 'verb-generation'; noun: string }
   | { kind: 'semantic-decision'; cue: string; left: string; right: string; reason: string }
-  | { kind: 'cube-folding'; cells: CubeCell[]; arrows: CubeArrow[]; visualField: 'left' | 'right'; netId: string }
+  | { kind: 'cube-folding'; cells: CubeCell[]; arrows: CubeArrow[]; visualField: 'center'; netId: string }
   | { kind: 'dots-in-space'; points: DotPoint[]; memoryRedIndices: number[]; probeRedIndices: number[] };
 
 export interface PhaseDefinition {
@@ -49,6 +49,8 @@ export interface TaskDefinition {
   choices: Choice[];
   trials: TrialDefinition[];
   durationMs: number;
+  /** With self-paced trials, a zero-length stimulus ends on response or at the task deadline. */
+  selfPaced?: boolean;
   endPaddingMs?: number;
   practiceTrials?: TrialDefinition[];
   notes: string[];

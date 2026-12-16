@@ -99,38 +99,53 @@ function numberedId(prefix: string, index: number): string {
   return `${prefix}-${String(index + 1).padStart(3, '0')}`;
 }
 
-const letterTrials: TrialDefinition[] = LETTER_SEQUENCE.map((letter, index) => ({
-  id: numberedId('letter-fluency', index),
-  stimulusId: numberedId('LF-JA', index),
-  stimulus: { kind: 'letter-fluency', letter },
-  correctAnswer: null,
-  phases: [{ kind: 'stimulus', durationMs: 15_000, showStimulus: true, acceptsResponse: false }],
-  position: 'center',
-  metadata: { language: 'ja', responseMode: 'covert', sequenceNumber: index + 1, stimulusSet: 'letter-ja-v1' },
-}));
+// 練習には本番の言語課題で表示しない文字・名詞・選択肢を使う．
+const practiceSemanticItems: readonly SemanticItem[] = [
+  ['イルカ', 'クジラ', '筆箱', 'left', 'イルカとクジラは，どちらも海に生息する哺乳類である．'],
+  ['切手', '積み木', 'はがき', 'right', '郵送するはがきに切手を貼る．'],
+  ['メロン', '三輪車', 'ぶどう', 'right', 'メロンとぶどうは，どちらも果物である．'],
+  ['マフラー', '手袋', '電球', 'left', 'マフラーと手袋は，どちらも防寒に使う．'],
+  ['磁石', '鉄', '絹糸', 'left', '磁石は鉄を引きつける．'],
+];
 
-const verbTrials: TrialDefinition[] = VERB_NOUN_SEQUENCE.map((noun, index) => ({
-  id: numberedId('verb-generation', index),
-  stimulusId: numberedId('VG-JA', index),
-  stimulus: { kind: 'verb-generation', noun },
-  correctAnswer: null,
-  phases: [{ kind: 'stimulus', durationMs: 6_000, showStimulus: true, acceptsResponse: false }],
-  position: 'center',
-  metadata: { language: 'ja', responseMode: 'covert', sequenceNumber: index + 1, stimulusSet: 'verb-ja-v1' },
-}));
+function letterTrials(letters: readonly string[], practice = false): TrialDefinition[] {
+  return letters.map((letter, index): TrialDefinition => ({
+    id: numberedId(practice ? 'letter-fluency-practice' : 'letter-fluency', index),
+    stimulusId: numberedId(practice ? 'LF-JA-P' : 'LF-JA', index),
+    stimulus: { kind: 'letter-fluency', letter },
+    correctAnswer: null,
+    phases: [{ kind: 'stimulus', durationMs: 15_000, showStimulus: true, acceptsResponse: false }],
+    position: 'center',
+    metadata: { language: 'ja', responseMode: 'covert', sequenceNumber: index + 1, stimulusSet: practice ? 'letter-ja-practice-v1' : 'letter-ja-v1' },
+  }));
+}
 
-const semanticTrials: TrialDefinition[] = SEMANTIC_ITEMS.map(([cue, left, right, answer, reason], index) => ({
-  id: numberedId('semantic-decision', index),
-  stimulusId: numberedId('SD-JA', index),
-  stimulus: { kind: 'semantic-decision', cue, left, right, reason },
-  correctAnswer: answer,
-  phases: [
-    { kind: 'stimulus', durationMs: 4_800, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
-    { kind: 'blank', durationMs: 200, showStimulus: false, acceptsResponse: false },
-  ],
-  position: 'cue-top-options-left-right',
-  metadata: { language: 'ja', sequenceNumber: index + 1, stimulusSet: 'semantic-ja-v1', reason },
-}));
+function verbTrials(nouns: readonly string[], practice = false): TrialDefinition[] {
+  return nouns.map((noun, index): TrialDefinition => ({
+    id: numberedId(practice ? 'verb-generation-practice' : 'verb-generation', index),
+    stimulusId: numberedId(practice ? 'VG-JA-P' : 'VG-JA', index),
+    stimulus: { kind: 'verb-generation', noun },
+    correctAnswer: null,
+    phases: [{ kind: 'stimulus', durationMs: 6_000, showStimulus: true, acceptsResponse: false }],
+    position: 'center',
+    metadata: { language: 'ja', responseMode: 'covert', sequenceNumber: index + 1, stimulusSet: practice ? 'verb-ja-practice-v1' : 'verb-ja-v1' },
+  }));
+}
+
+function semanticTrials(items: readonly SemanticItem[], practice = false): TrialDefinition[] {
+  return items.map(([cue, left, right, answer, reason], index): TrialDefinition => ({
+    id: numberedId(practice ? 'semantic-decision-practice' : 'semantic-decision', index),
+    stimulusId: numberedId(practice ? 'SD-JA-P' : 'SD-JA', index),
+    stimulus: { kind: 'semantic-decision', cue, left, right, reason },
+    correctAnswer: answer,
+    phases: [
+      { kind: 'stimulus', durationMs: 4_800, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
+      { kind: 'blank', durationMs: 200, showStimulus: false, acceptsResponse: false },
+    ],
+    position: 'cue-top-options-left-right',
+    metadata: { language: 'ja', sequenceNumber: index + 1, stimulusSet: practice ? 'semantic-ja-practice-v1' : 'semantic-ja-v1', reason },
+  }));
+}
 
 export const letterFluencyTask: TaskDefinition = {
   id: 'letter-fluency',
@@ -145,7 +160,8 @@ export const letterFluencyTask: TaskDefinition = {
     '20文字を順番に提示する．課題の長さは5 minである．',
   ],
   choices: [],
-  trials: letterTrials,
+  trials: letterTrials(LETTER_SEQUENCE),
+  practiceTrials: letterTrials(['み'], true),
   durationMs: 300_000,
   notes: [
     '文字と提示順序は固定する．',
@@ -166,7 +182,8 @@ export const verbGenerationTask: TaskDefinition = {
     '50語を順番に提示する．課題の長さは5 minである．',
   ],
   choices: [],
-  trials: verbTrials,
+  trials: verbTrials(VERB_NOUN_SEQUENCE),
+  practiceTrials: verbTrials(['水', 'シャツ', 'ギター'], true),
   durationMs: 300_000,
   notes: [
     '名詞と提示順序は固定する．',
@@ -191,7 +208,8 @@ export const semanticDecisionTask: TaskDefinition = {
     { value: 'left', label: '左', key: 'KeyD', keyLabel: 'D' },
     { value: 'right', label: '右', key: 'KeyF', keyLabel: 'F' },
   ],
-  trials: semanticTrials,
+  trials: semanticTrials(SEMANTIC_ITEMS),
+  practiceTrials: semanticTrials(practiceSemanticItems, true),
   durationMs: 300_000,
   notes: [
     '本アプリ用に作成した固定60問を使用する．刺激内容，提示位置，正答位置，提示順序を固定する．',

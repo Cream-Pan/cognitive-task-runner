@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boundaryEdges, CUBE_EDGE_NAMES, foldCubeNet, foldedEdgeKeyFromFaces, foldedEdgesMeet } from '../src/stimuli/cubeGeometry';
-import { CUBE_NETS, cubeFoldingTask, cubeQuestionSignature, DOT_POINTS, DOT_PROTOCOL, dotsInSpaceTask, landmarkTask, spatialTasks } from '../src/stimuli/spatial';
+import { CUBE_NETS, cubeFoldingTask, DOT_POINTS, DOT_PROTOCOL, dotsInSpaceTask, landmarkTask, spatialTasks } from '../src/stimuli/spatial';
 import type { CubeCell } from '../src/types';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SpatialStimulus } from '../src/tasks/SpatialStimulus';
 
 function canonicalNet(cells: readonly CubeCell[]) {
   const forms: string[] = [];
@@ -55,39 +58,75 @@ test('invalid six-square shapes cannot silently create cube answers', () => {
   assert.throws(() => foldCubeNet(Array.from({ length: 6 }, (_, x) => ({ x: x * 2, y: 0 }))));
 });
 
-test('cube answers use meeting boundary edges, cover every net, and balance response × visual field', () => {
-  assert.equal(cubeFoldingTask.trials.length, 40);
-  const conditions = new Map<string, number>();
-  const nets = new Set<string>();
-  const signatures = new Set<string>();
-  for (const trial of cubeFoldingTask.trials) {
-    const stimulus = trial.stimulus;
-    assert.equal(stimulus.kind, 'cube-folding');
-    if (stimulus.kind !== 'cube-folding') throw new Error('wrong stimulus kind');
-    assert.equal(stimulus.arrows.length, 2);
-    const allowed = new Set(boundaryEdges(stimulus.cells).map(arrow => `${arrow.cell}:${arrow.edge}`));
-    assert.ok(stimulus.arrows.every(arrow => allowed.has(`${arrow.cell}:${arrow.edge}`)));
-    assert.notEqual(stimulus.arrows[0].cell, stimulus.arrows[1].cell);
-    assert.equal(foldedEdgesMeet(stimulus.cells, stimulus.arrows[0], stimulus.arrows[1]), trial.correctAnswer === 'yes');
-    const condition = `${trial.correctAnswer}:${stimulus.visualField}`;
-    conditions.set(condition, (conditions.get(condition) ?? 0) + 1);
-    nets.add(stimulus.netId);
-    signatures.add(cubeQuestionSignature(stimulus.netId, stimulus.arrows));
-    assert.deepEqual(trial.phases.map(phase => phase.durationMs), [500, 200, 6800]);
-    assert.deepEqual(trial.phases.map(phase => phase.acceptsResponse), [false, true, true]);
-    assert.equal(trial.phases.findIndex(phase => phase.startsResponseClock), 1);
+test('spatial instructions and choices follow the keyboard from D to F without remapping responses', () => {
+  for (const task of spatialTasks) {
+    assert.deepEqual(task.choices.map(c => [c.key, c.keyLabel, c.value]), [
+      ['KeyD', 'D', task.id === 'dots-in-space' ? 'different' : 'no'],
+      ['KeyF', 'F', task.id === 'dots-in-space' ? 'same' : 'yes'],
+    ]);
+    assert.match(task.instructions.join(' '), / D，.* F /);
   }
-  assert.equal(nets.size, 11);
-  assert.equal(signatures.size, 40);
-  assert.deepEqual([...conditions.values()].sort(), [10, 10, 10, 10]);
+});
+
+test('self-paced cube pool covers the full five minutes and each complete block balances both answers', () => {
+  assert.equal(cubeFoldingTask.selfPaced, true);
+  assert.equal(cubeFoldingTask.durationMs, 300_000);
   const practice = cubeFoldingTask.practiceTrials!;
   assert.equal(practice.length, 10);
-  for (const trial of practice) {
-    const stimulus = trial.stimulus;
-    if (stimulus.kind !== 'cube-folding') throw new Error('wrong stimulus kind');
-    assert.ok(!signatures.has(cubeQuestionSignature(stimulus.netId, stimulus.arrows)));
-    assert.equal(foldedEdgesMeet(stimulus.cells, stimulus.arrows[0], stimulus.arrows[1]), trial.correctAnswer === 'yes');
+  assert.equal(cubeFoldingTask.trials.length, 600);
+  const nets = new Set<string>();
+  const drawings = new Set<string>();
+  const ids = new Set<string>();
+  for (const trials of [cubeFoldingTask.trials, practice]) {
+    for (let i = 0; i < trials.length; i += 10) {
+      const block = trials.slice(i, i + 10);
+      assert.equal(block.filter(t => t.correctAnswer === 'yes').length, 5);
+      assert.equal(block.filter(t => t.correctAnswer === 'no').length, 5);
+    }
+    for (const trial of trials) {
+      const stimulus = trial.stimulus;
+      assert.equal(stimulus.kind, 'cube-folding');
+      if (stimulus.kind !== 'cube-folding') throw new Error('wrong stimulus kind');
+      assert.equal(trial.position, 'center');
+      assert.equal(stimulus.visualField, 'center');
+      assert.equal(stimulus.arrows.length, 2);
+      const allowed = boundaryEdges(stimulus.cells);
+      const [a, b] = stimulus.arrows;
+      assert.ok(stimulus.arrows.every(arrow => allowed.some(e => e.cell === arrow.cell && e.edge === arrow.edge)));
+      assert.notEqual(a.cell, b.cell);
+      assert.equal(foldedEdgesMeet(stimulus.cells, a, b), trial.correctAnswer === 'yes');
+      assert.equal(trial.metadata?.foldedEdgeA === trial.metadata?.foldedEdgeB, trial.correctAnswer === 'yes');
+      nets.add(stimulus.netId);
+      const faces = stimulus.cells.map(c => [c.x, c.y].join(','));
+      const arrows = stimulus.arrows.map(mark => faces[mark.cell] + ':' + mark.edge);
+      const drawing = JSON.stringify([faces.sort(), arrows.sort()]);
+      assert.ok(!drawings.has(drawing), trial.stimulusId);
+      drawings.add(drawing);
+      assert.ok(!ids.has(trial.stimulusId));
+      ids.add(trial.stimulusId);
+      assert.deepEqual(trial.phases.map(p => [p.kind, p.durationMs, p.showStimulus, p.acceptsResponse]), [
+        ['fixation', 500, false, false], ['stimulus', 0, true, true],
+      ]);
+      assert.equal(trial.phases.findIndex(phase => phase.startsResponseClock), 1);
+    }
   }
+  assert.equal(nets.size, 11);
+});
+
+test('cube displays the cross only during fixation, then two arrows on a centered drawing', () => {
+  const trial = cubeFoldingTask.trials[0];
+  const render = (index: number) => renderToStaticMarkup(createElement(SpatialStimulus, { trial, phase: trial.phases[index] }));
+  const fixation = render(0);
+  assert.match(fixation, /aria-label="注視点"/);
+  assert.doesNotMatch(fixation, /data-visual-field/);
+  const shown = render(1);
+  assert.doesNotMatch(shown, /aria-label="注視点"/);
+  assert.equal(shown.match(/marker-end=/g)?.length, 2);
+  const stimulus = trial.stimulus;
+  if (stimulus.kind !== 'cube-folding') throw new Error('wrong stimulus kind');
+  const x = 450 - (1 + Math.max(...stimulus.cells.map(c => c.x))) * 42 / 2;
+  const y = 240 - (1 + Math.max(...stimulus.cells.map(c => c.y))) * 42 / 2;
+  assert.ok(shown.includes(`transform="translate(${x} ${y})" data-visual-field="center"`));
 });
 
 test('dots keep all positions and counts, with only one red/white exchange in different trials', () => {
@@ -135,7 +174,7 @@ test('landmark uses the existing geometry, balanced central decisions, and exact
   }
   assert.equal(shiftedCounts.size, 6);
   assert.ok([...shiftedCounts.values()].every(count => count === 13 || count === 14));
-  for (const task of spatialTasks) {
+  for (const task of [landmarkTask, dotsInSpaceTask]) {
     const planned = task.trials.reduce((sum, trial) => sum + trial.phases.reduce((duration, phase) => duration + phase.durationMs, 0), 0)
       + (task.endPaddingMs ?? 0);
     assert.equal(planned, 300_000, task.id);

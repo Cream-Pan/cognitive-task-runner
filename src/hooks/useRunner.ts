@@ -70,7 +70,7 @@ export function useRunner(onComplete: (snapshot: SessionSnapshot) => void) {
   const answer = useCallback((value: ResponseValue, key: string) => {
     const current = engine.current;
     if (current?.answer(value, key, performance.now(), Date.now())) {
-      publish();
+      flushSync(publish);
       persist();
     }
   }, [persist, publish]);

@@ -1,5 +1,5 @@
 import type { CubeArrow, CubeCell, DotPoint, TaskDefinition, TrialDefinition } from '../types';
-import { cubeEdgePairs, foldedEdgeKey } from './cubeGeometry';
+import { cubeEdgePairs, foldCubeNet, foldedEdgeKeyFromFaces } from './cubeGeometry';
 
 /** Fixed seed; no participant ID, clock, or browser state changes the stimulus order. */
 function fixedShuffle<T>(input: readonly T[], seed: number): T[] {
@@ -27,26 +27,13 @@ export const LANDMARK_OFFSETS = fixedShuffle([
   ...Array.from({ length: 83 }, (_, index) => displacementRatios[index % displacementRatios.length]),
 ], 20261214);
 
-export const landmarkTask: TaskDefinition = {
-  id: 'landmark',
-  name: 'Landmark',
-  japaneseName: '中央判断',
-  domain: 'spatial',
-  description: '縦線が水平線の中央にあるかを判断する課題．',
-  instructions: [
-    '縦線が水平線のちょうど中央にあるかを判断してください．',
-    '中央なら F，中央ではなければ D を1回押してください．',
-    '1問あたりの提示は1.6 sです．続いて0.2 sの空白を挟みます．',
-    '回答後も刺激の提示時間は変わりません．',
-  ],
-  choices: [
-    { value: 'yes', label: '中央である', key: 'KeyF', keyLabel: 'F' },
-    { value: 'no', label: '中央ではない', key: 'KeyD', keyLabel: 'D' },
-  ],
-  trials: LANDMARK_OFFSETS.map((offsetRatio, index): TrialDefinition => ({
-    id: `landmark-${numberId(index)}`,
-    stimulusId: `LM-${numberId(index)}`,
-    stimulus: { kind: 'landmark', offsetRatio, linePx: 600, verticalPx: 40, strokePx: 2 },
+function landmarkTrials(offsets: readonly number[], practice = false): TrialDefinition[] {
+  // 練習では中央条件の図も本番と区別するため，水平線の長さを変える．
+  const linePx = practice ? 560 : 600;
+  return offsets.map((offsetRatio, index): TrialDefinition => ({
+    id: `${practice ? 'landmark-practice' : 'landmark'}-${numberId(index)}`,
+    stimulusId: `${practice ? 'LMP' : 'LM'}-${numberId(index)}`,
+    stimulus: { kind: 'landmark', offsetRatio, linePx, verticalPx: 40, strokePx: 2 },
     correctAnswer: offsetRatio === 0 ? 'yes' : 'no',
     phases: [
       { kind: 'stimulus', durationMs: 1600, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
@@ -55,10 +42,30 @@ export const landmarkTask: TaskDefinition = {
     position: 'center',
     metadata: {
       offsetRatio,
-      offsetPixels: offsetRatio * 600,
+      offsetPixels: offsetRatio * linePx,
       offsetDirection: offsetRatio < 0 ? 'left' : offsetRatio > 0 ? 'right' : 'center',
     },
-  })),
+  }));
+}
+
+export const landmarkTask: TaskDefinition = {
+  id: 'landmark',
+  name: 'Landmark',
+  japaneseName: '中央判断',
+  domain: 'spatial',
+  description: '縦線が水平線の中央にあるかを判断する課題．',
+  instructions: [
+    '縦線が水平線のちょうど中央にあるかを判断してください．',
+    '中央ではなければ D，中央なら F を1回押してください．',
+    '1問あたりの提示は1.6 sです．続いて0.2 sの空白を挟みます．',
+    '回答後も刺激の提示時間は変わりません．',
+  ],
+  choices: [
+    { value: 'no', label: '中央ではない', key: 'KeyD', keyLabel: 'D' },
+    { value: 'yes', label: '中央である', key: 'KeyF', keyLabel: 'F' },
+  ],
+  trials: landmarkTrials(LANDMARK_OFFSETS),
+  practiceTrials: landmarkTrials([0, -0.1, 0.075, 0, -0.05], true),
   durationMs: 300_000,
   endPaddingMs: 1200,
   notes: [
@@ -89,78 +96,93 @@ export const CUBE_NETS: Array<{ id: string; cells: CubeCell[] }> = netCoordinate
   cells: coordinates.map(([x, y]) => ({ x, y })),
 }));
 
-export function cubeQuestionSignature(netId: string, arrows: readonly CubeArrow[]): string {
-  return `${netId}:${arrows.map(arrow => `${arrow.cell}-${arrow.edge}`).sort().join(':')}`;
-}
+// A 500 ms fixation before every display bounds a 5 min session to 600 stimuli.
+const cubeDurationMs = 300_000;
+const fixationMs = 500;
+const mainTrialCount = cubeDurationMs / fixationMs;
 
-type CubeCondition = { meet: boolean; field: 'left' | 'right' };
-const cubeConditions: CubeCondition[] = fixedShuffle(Array.from({ length: 10 }, () => [
-  { meet: true, field: 'left' as const },
-  { meet: false, field: 'left' as const },
-  { meet: true, field: 'right' as const },
-  { meet: false, field: 'right' as const },
-]).flat(), 0xC0BE2026);
-const netOrder = [0, 4, 8, 2, 6, 10, 3, 7, 1, 5, 9];
-
-function createCubeTrials(
-  conditions: readonly CubeCondition[],
-  order: readonly number[],
-  prefix: string,
-  salt: number,
-  excluded = new Set<string>(),
-): TrialDefinition[] {
-  const used = new Set(excluded);
-  return conditions.map((condition, index): TrialDefinition => {
-    const net = CUBE_NETS[order[index % order.length]];
-    const candidates = cubeEdgePairs(net.cells, condition.meet);
-    const initial = (index * 5 + salt) % candidates.length;
-    let pair = candidates[initial];
-    for (let attempt = 0; attempt < candidates.length; attempt += 1) {
-      pair = candidates[(initial + attempt) % candidates.length];
-      if (!used.has(cubeQuestionSignature(net.id, pair))) break;
-    }
-    const signature = cubeQuestionSignature(net.id, pair);
-    if (used.has(signature)) throw new Error('重複しないCube Folding刺激を生成できませんでした．');
-    used.add(signature);
-    return {
-      id: `${prefix}-${numberId(index)}`,
-      stimulusId: `${prefix === 'cube-practice' ? 'CFP' : 'CF'}-${numberId(index)}`,
-      stimulus: {
-        kind: 'cube-folding', cells: net.cells.map(cell => ({ ...cell })),
-        arrows: pair.map(arrow => ({ ...arrow })), visualField: condition.field, netId: net.id,
-      },
-      correctAnswer: condition.meet ? 'yes' : 'no',
-      phases: [
-        { kind: 'fixation', durationMs: 500, showStimulus: false, acceptsResponse: false },
-        { kind: 'stimulus', durationMs: 200, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
-        { kind: 'response', durationMs: 6800, showStimulus: false, acceptsResponse: true },
-      ],
-      position: condition.field,
-      metadata: {
-        netId: net.id,
-        arrowA: `${pair[0].cell}:${pair[0].edge}`,
-        arrowB: `${pair[1].cell}:${pair[1].edge}`,
-        foldedEdgeA: foldedEdgeKey(net.cells, pair[0]),
-        foldedEdgeB: foldedEdgeKey(net.cells, pair[1]),
-        edgesMeet: condition.meet,
-      },
-    };
+function orientNet(cells: CubeCell[], orientation: number): CubeCell[] {
+  const rotated = cells.map(({ x, y }) => {
+    if (orientation >= 4) x = -x;
+    for (let i = 0; i < orientation % 4; i += 1) [x, y] = [-y, x];
+    return { x, y };
   });
+  const left = Math.min(...rotated.map(cell => cell.x));
+  const top = Math.min(...rotated.map(cell => cell.y));
+  return rotated.map(({ x, y }) => ({ x: x - left, y: y - top }))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-const cubeTrials = createCubeTrials(cubeConditions, netOrder, 'cube-folding', 13);
-const mainCubeSignatures = new Set(cubeTrials.map(trial => {
-  const stimulus = trial.stimulus;
-  if (stimulus.kind !== 'cube-folding') throw new Error('Cube Folding刺激の形式が不正です．');
-  return cubeQuestionSignature(stimulus.netId, stimulus.arrows);
-}));
-const practiceConditions: CubeCondition[] = [
-  { meet: true, field: 'left' }, { meet: false, field: 'right' },
-  { meet: false, field: 'left' }, { meet: true, field: 'right' },
-  { meet: true, field: 'left' }, { meet: false, field: 'right' },
-  { meet: false, field: 'left' }, { meet: true, field: 'right' },
-  { meet: true, field: 'left' }, { meet: false, field: 'right' },
-];
+// Each drawn net has seven matching seams. Pair these with seven distinct
+// non-matches, taking each shape in turn before using another orientation.
+function cubeDecks() {
+  type Question = { netId: string; cells: CubeCell[]; pair: CubeArrow[]; edgeKeys: string[] };
+  const decks: Record<'yes' | 'no', Question[]> = { yes: [], no: [] };
+  const seen = new Set<string>();
+  for (let orientation = 0; decks.yes.length < (mainTrialCount + 10) / 2; orientation += 1) {
+    if (orientation === 8) throw new Error('Cube Foldingの刺激数が不足しています．');
+    const nets = CUBE_NETS.flatMap(({ id, cells }, index) => {
+      const drawing = orientNet(cells, orientation);
+      const key = JSON.stringify(drawing);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const seed = 0xC0BE2026 + orientation * CUBE_NETS.length + index;
+      return [{
+        netId: id, cells: drawing, faces: foldCubeNet(drawing),
+        yes: fixedShuffle(cubeEdgePairs(drawing, true), seed),
+        no: fixedShuffle(cubeEdgePairs(drawing, false), seed),
+      }];
+    });
+    for (let seam = 0; seam < 7; seam += 1) {
+      for (const answer of ['yes', 'no'] as const) {
+        const seed = 20261214 + orientation * 14 + seam * 2 + Number(answer === 'yes');
+        for (const net of fixedShuffle(nets, seed)) {
+          const pair = net[answer][seam];
+          const edgeKeys = pair.map(arrow => foldedEdgeKeyFromFaces(net.faces, arrow));
+          decks[answer].push({ netId: net.netId, cells: net.cells, pair, edgeKeys });
+        }
+      }
+    }
+  }
+  return decks;
+}
+
+function createCubeTrials() {
+  const decks = cubeDecks();
+  const next = { yes: 0, no: 0 };
+  function makeTrials(count: number, practice: boolean): TrialDefinition[] {
+    const trials: TrialDefinition[] = [];
+    for (let block = 0; block < count / 10; block += 1) {
+      const answers = fixedShuffle(['yes', 'no', 'yes', 'no', 'yes', 'no', 'yes', 'no', 'yes', 'no'] as const,
+        practice ? 20261215 : 20261216 + block);
+      for (const answer of answers) {
+        const { netId, cells, pair, edgeKeys } = decks[answer][next[answer]++];
+        const number = numberId(trials.length);
+        trials.push({
+          id: `${practice ? 'cube-practice' : 'cube-folding'}-${number}`,
+          stimulusId: `${practice ? 'CFP' : 'CF'}-${number}`,
+          stimulus: { kind: 'cube-folding', cells, arrows: pair, visualField: 'center', netId },
+          correctAnswer: answer,
+          phases: [
+            { kind: 'fixation', durationMs: fixationMs, showStimulus: false, acceptsResponse: false },
+            { kind: 'stimulus', durationMs: 0, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
+          ],
+          position: 'center',
+          metadata: {
+            netId,
+            arrowA: `${pair[0].cell}:${pair[0].edge}`,
+            arrowB: `${pair[1].cell}:${pair[1].edge}`,
+            foldedEdgeA: edgeKeys[0],
+            foldedEdgeB: edgeKeys[1],
+            edgesMeet: answer === 'yes',
+          },
+        });
+      }
+    }
+    return trials;
+  }
+  return { practiceTrials: makeTrials(10, true), trials: makeTrials(mainTrialCount, false) };
+}
 
 export const cubeFoldingTask: TaskDefinition = {
   id: 'cube-folding',
@@ -169,25 +191,24 @@ export const cubeFoldingTask: TaskDefinition = {
   domain: 'spatial',
   description: '展開図を頭の中で折りたたみ，矢印が示す2辺の接触を判断する課題．',
   instructions: [
-    '中央の＋を見続けてください．左右どちらかに展開図を0.2 s間表示します．',
+    '中央の＋に続いて，画面中央に立方体の展開図が現れます．',
     '展開図を折りたたんだとき，2本の矢印が示す辺が接触するか判断してください．',
-    '接触する場合は F，接触しない場合は D を1回押してください．',
-    '展開図が消えた後も，次の問題が始まるまで回答できます．',
-    '回答後も進行時刻は変わりません．本番中に正誤の表示はありません．',
+    '接触しない場合は D，接触する場合は F を1回押してください．',
+    '1問ごとの制限時間はありません．自分のペースで回答すると，次の問題に進みます．',
+    '本番は5分で終了します．最後に回答途中の問題があっても，その問題は採点しません．',
   ],
   choices: [
-    { value: 'yes', label: '接触する', key: 'KeyF', keyLabel: 'F' },
     { value: 'no', label: '接触しない', key: 'KeyD', keyLabel: 'D' },
+    { value: 'yes', label: '接触する', key: 'KeyF', keyLabel: 'F' },
   ],
-  trials: cubeTrials,
-  durationMs: 300_000,
-  practiceTrials: createCubeTrials(practiceConditions, [7, 2, 9, 4, 0, 10, 5, 1, 8, 6], 'cube-practice', 31, mainCubeSignatures),
+  ...createCubeTrials(),
+  selfPaced: true,
+  durationMs: cubeDurationMs,
   notes: [
-    '11種類の展開図を用いた40問を固定順で提示します．1問は7.5 sです．',
-    '接触あり・なし各20問，左・右視野各20問です．接触の有無×左右視野の各組合せは10問です．',
+    '各問の冒頭に注視点を0.5 s示し，回答または課題終了まで中央に展開図を提示します．',
+    '11種類の展開図を用い，出題順は全員共通です．10問ごとに接触あり・なしが5問ずつ含まれます．',
     '矢印は外周の辺を示します．正答は折りたたみ後の辺の両端座標から計算しています．',
-    '矢印の組合せと出題順は，本アプリで固定した刺激セットです．',
-    '反応時間の起点は展開図の提示開始です．回答時間は提示0.2 sと提示後6.8 sです．',
+    '反応時間は展開図の提示開始から回答までの時間です．本番では正誤を表示しません．',
     '本番とは別の任意練習10問を用意しています．',
   ],
 };
@@ -227,29 +248,14 @@ export const DOT_PROTOCOL: DotProtocolItem[] = [
   { memoryRedIndices: [0, 3, 6, 9, 12, 15, 18, 21, 24], swap: null },
 ];
 
-export const dotsInSpaceTask: TaskDefinition = {
-  id: 'dots-in-space',
-  name: 'Dots-in-Space',
-  japaneseName: '点の位置の記憶',
-  domain: 'spatial',
-  description: '赤い点の位置を記憶し，後の配置が同じかを判断する課題．',
-  instructions: [
-    '赤い点9個と白い点17個を5 s間表示します．赤い点の位置を覚えてください．',
-    '続く10 s間は中央の＋を見ながら，赤い点の位置を記憶してください．',
-    '最後に全26点を5 s間表示します．赤い点の位置が同じなら F，異なるなら D を1回押してください．',
-    '回答できるのは最後の判断画面だけです．回答後も表示時間は変わりません．',
-  ],
-  choices: [
-    { value: 'same', label: '同じ', key: 'KeyF', keyLabel: 'F' },
-    { value: 'different', label: '異なる', key: 'KeyD', keyLabel: 'D' },
-  ],
-  trials: DOT_PROTOCOL.map((item, index): TrialDefinition => {
+function dotsTrials(items: readonly DotProtocolItem[], practice = false): TrialDefinition[] {
+  return items.map((item, index): TrialDefinition => {
     const probeRedIndices = item.swap
       ? item.memoryRedIndices.map(point => point === item.swap![0] ? item.swap![1] : point).sort((a, b) => a - b)
       : [...item.memoryRedIndices];
     return {
-      id: `dots-in-space-${numberId(index)}`,
-      stimulusId: `DIS-${numberId(index)}`,
+      id: `${practice ? 'dots-in-space-practice' : 'dots-in-space'}-${numberId(index)}`,
+      stimulusId: `${practice ? 'DISP' : 'DIS'}-${numberId(index)}`,
       stimulus: {
         kind: 'dots-in-space', points: DOT_POINTS.map(point => ({ ...point })),
         memoryRedIndices: [...item.memoryRedIndices], probeRedIndices,
@@ -268,7 +274,31 @@ export const dotsInSpaceTask: TaskDefinition = {
         changedWhiteToRed: item.swap?.[1] ?? -1,
       },
     };
-  }),
+  });
+}
+
+export const dotsInSpaceTask: TaskDefinition = {
+  id: 'dots-in-space',
+  name: 'Dots-in-Space',
+  japaneseName: '点の位置の記憶',
+  domain: 'spatial',
+  description: '赤い点の位置を記憶し，後の配置が同じかを判断する課題．',
+  instructions: [
+    '赤い点9個と白い点17個を5 s間表示します．赤い点の位置を覚えてください．',
+    '続く10 s間は中央の＋を見ながら，赤い点の位置を記憶してください．',
+    '最後に全26点を5 s間表示します．赤い点の位置が異なるなら D，同じなら F を1回押してください．',
+    '回答できるのは最後の判断画面だけです．回答後も表示時間は変わりません．',
+  ],
+  choices: [
+    { value: 'different', label: '異なる', key: 'KeyD', keyLabel: 'D' },
+    { value: 'same', label: '同じ', key: 'KeyF', keyLabel: 'F' },
+  ],
+  trials: dotsTrials(DOT_PROTOCOL),
+  practiceTrials: dotsTrials([
+    { memoryRedIndices: [0, 2, 6, 8, 11, 15, 17, 21, 24], swap: [6, 20] },
+    { memoryRedIndices: [1, 4, 7, 9, 12, 16, 18, 20, 25], swap: null },
+    { memoryRedIndices: [2, 3, 5, 10, 13, 14, 17, 22, 23], swap: [14, 12] },
+  ], true),
   durationMs: 300_000,
   notes: [
     '15問を固定順で提示します．同じ8問，異なる7問です．',
