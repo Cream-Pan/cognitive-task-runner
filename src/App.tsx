@@ -30,6 +30,7 @@ import {
   defaults,
   type Settings,
   ORDERS,
+  taskCode,
   decode,
   letters,
   schedule,
@@ -96,7 +97,9 @@ function InstructionCard({
       <div className="instruction-card-heading">
         <span className={'step-circle ' + task.domain}>{String(index + 1).padStart(2, '0')}</span>
         <div>
-          <h2>{practice ? TASK_MAP[task.id].name : task.name}</h2>
+          <h2>
+            {taskCode(task.id)} · {practice ? TASK_MAP[task.id].name : task.name}
+          </h2>
           <p>
             {task.japaneseName} ·{' '}
             {practice ? practiceCount(task) + ' · ' + practiceTime(task) : trialCount(task) + ' · 5分'}
@@ -130,7 +133,9 @@ function PracticeSteps({ index, tasks }: { index: number; tasks: TaskDefinition[
       {tasks.map((task, i) => (
         <li key={task.id} aria-current={i === index ? 'step' : undefined} className={i < index ? 'done' : ''}>
           <span>{i < index ? <Check size={14} /> : i + 1}</span>
-          <strong>{task.name}</strong>
+          <strong>
+            {taskCode(task.id)} · {task.name}
+          </strong>
         </li>
       ))}
     </ol>
@@ -324,7 +329,7 @@ function Results({ report }: { report: SessionSnapshot }) {
             {rows.map((r) => (
               <tr key={r.Task_ID + r.Period}>
                 {[
-                  r.Task_Name,
+                  r.Task_Code + ' · ' + r.Task_Name,
                   r.Period === 'All' ? '全体' : r.Period === 'First' ? '前半' : '後半',
                   r.Stimuli,
                   r.Responses,
@@ -359,11 +364,7 @@ export default function App() {
   const mode = s.mode === 'single' ? 'single' : 'sequence';
   const orderId = s.mode === 'single' ? 'SINGLE' : s.mode === 'custom' ? 'CUSTOM' : s.order;
   const code =
-    s.mode === 'single'
-      ? letters[TASKS.indexOf(TASK_MAP[selected])]
-      : s.mode === 'custom'
-        ? s.custom
-        : ORDERS[s.order] || '';
+    s.mode === 'single' ? taskCode(selected) : s.mode === 'custom' ? s.custom : ORDERS[s.order] || '';
   function valid() {
     try {
       validateSettings(s);
@@ -809,7 +810,7 @@ export default function App() {
                             >
                               {TASKS.map((t) => (
                                 <option value={t.id} key={t.id}>
-                                  {t.name}
+                                  {taskCode(t.id)} · {t.name}
                                 </option>
                               ))}
                             </select>
@@ -944,7 +945,7 @@ export default function App() {
                               value={Number(s.matchPractice)}
                               onChange={(e) => update({ matchPractice: e.target.value === '1' })}
                             >
-                              <option value="0">基本順 · A → F（全6課題）</option>
+                              <option value="0">基本順 · A → B → C → D → E → F（全6課題）</option>
                               <option value="1">本番と同じ順序</option>
                             </select>
                           </label>
@@ -970,7 +971,7 @@ export default function App() {
                         aria-pressed={mode === 'single' && selected === task.id}
                       >
                         <div className="card-topline">
-                          <span className="task-number">{String(index + 1).padStart(2, '0')}</span>
+                          <span className="task-number">{letters[index]}</span>
                           <span className="domain-pill">
                             {task.domain === 'spatial' ? '空間課題' : '言語課題'}
                           </span>
@@ -1444,13 +1445,20 @@ export default function App() {
                     </dd>
                   </dl>
                   <h3>実施した課題</h3>
+                  {report.protocolVersion !== PROTOCOL_VERSION && (
+                    <p>
+                      旧版の記録です．画面とCSVの記号は課題IDから現行版に換算します．元の記録と全記録JSONは変更しません．
+                    </p>
+                  )}
                   <div className="result-task-list">
                     {report.plan.tasks.map((task) => (
                       <div key={task.id}>
                         <span className={'tiny-domain ' + task.domain}>
                           {task.domain === 'spatial' ? '空間' : '言語'}
                         </span>
-                        <strong>{task.name}</strong>
+                        <strong>
+                          {taskCode(task.id)} · {task.name}
+                        </strong>
                         <span>{resultCount(report, task)}</span>
                       </div>
                     ))}
@@ -1536,7 +1544,7 @@ export default function App() {
                           restMs: defaults.rest * 1000,
                           restAfterFinalTask: true,
                           sequenceDurationMs: sequenceMs,
-                          tasks: TASKS,
+                          tasks: TASKS.map((t) => ({ ...t, Task_Code: taskCode(t.id) })),
                         },
                         null,
                         2,
@@ -1630,7 +1638,9 @@ export default function App() {
               <div className="protocol-task-notes">
                 {TASKS.map((task) => (
                   <details key={task.id}>
-                    <summary>{task.name} の補足</summary>
+                    <summary>
+                      {taskCode(task.id)} · {task.name} の補足
+                    </summary>
                     <ul>
                       {task.notes.map((note) => (
                         <li key={note}>{note}</li>

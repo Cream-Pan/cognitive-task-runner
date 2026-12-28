@@ -172,8 +172,8 @@ test('late entry to a paced task flags a missed fixation but allows a displayed 
 test('individual and guided practice have separate stimuli from the main tasks and retain their response rules', () => {
   const individual = TASKS.map(task => createPracticeTask(task));
   const guided = TASKS.map(task => createPracticeTask(task, true));
-  assert.deepEqual(individual.map(task => task.trials.length), [5, 1, 10, 3, 3, 5]);
-  assert.deepEqual(guided.map(task => task.trials.length), [5, 1, 5, 3, 3, 5]);
+  assert.deepEqual(individual.map(task => task.trials.length), [5, 10, 3, 1, 3, 5]);
+  assert.deepEqual(guided.map(task => task.trials.length), [5, 5, 3, 1, 3, 5]);
   const main = TASKS.flatMap(task => task.trials);
   const words = ({ stimulus }: (typeof main)[number]) => {
     if (stimulus.kind === 'letter-fluency') return [stimulus.letter];
@@ -186,7 +186,7 @@ test('individual and guided practice have separate stimuli from the main tasks a
   const stimulusIds = new Set(main.map(trial => trial.stimulusId));
   const stimuli = new Set(main.map(trial => JSON.stringify(trial.stimulus)));
   for (const set of [individual, guided]) {
-    assert.deepEqual(set.map(task => task.durationMs), [9_000, 15_000, 0, 18_000, 60_000, 25_000]);
+    assert.deepEqual(set.map(task => task.durationMs), [9_000, 0, 60_000, 15_000, 18_000, 25_000]);
     for (const task of set) {
       const original = TASK_MAP[task.id];
       assert.equal(original.durationMs, 300_000);

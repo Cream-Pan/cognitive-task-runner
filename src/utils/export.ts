@@ -1,3 +1,4 @@
+import { taskCode } from '../config/protocol';
 import type { CsvValue, LogRow, SessionSnapshot } from './session';
 
 const BASE_COLUMNS = [
@@ -7,6 +8,8 @@ const BASE_COLUMNS = [
   'Mode',
   'Task_Name',
   'Task_ID',
+  'Task_Code',
+  'Task_Category',
   'Event',
   'RecvJST',
   'RecvEpoch_ms',
@@ -56,11 +59,20 @@ export function rowsToCsv(rows: Record<string, CsvValue>[], base = BASE_COLUMNS)
   );
 }
 
+// Older records have stable task IDs but no code. Never infer codes from task positions.
+function codedRows(s: SessionSnapshot, rows: LogRow[]) {
+  const domains = new Map<string, string>(s.plan.tasks.map((t) => [t.id, t.domain]));
+  return rows.map((row) => ({
+    ...row,
+    Task_Code: taskCode(row.Task_ID),
+    Task_Category: domains.get(row.Task_ID) ?? '',
+  }));
+}
 export function exportEventsCsv(snapshot: SessionSnapshot): string {
-  return rowsToCsv(snapshot.events);
+  return rowsToCsv(codedRows(snapshot, snapshot.events));
 }
 export function exportTrialsCsv(snapshot: SessionSnapshot): string {
-  return rowsToCsv(snapshot.trials);
+  return rowsToCsv(codedRows(snapshot, snapshot.trials));
 }
 
 export function downloadText(text: string, filename: string, mime = 'text/plain;charset=utf-8'): void {
@@ -114,6 +126,7 @@ export function phaseRows(s: SessionSnapshot) {
       Phase_Type: type,
       Task_Index: i || null,
       Task_ID: task?.id ?? '',
+      Task_Code: taskCode(task?.id),
       Task_Name: task?.name ?? '',
       Task_Category: task?.domain ?? '',
       Previous_Task: s.plan.tasks[rest ? i - 1 : i - 2]?.id ?? '',
@@ -175,6 +188,7 @@ export function summaryRows(s: SessionSnapshot) {
         ...identity(s),
         Task_Index: i + 1,
         Task_ID: task.id,
+        Task_Code: taskCode(task.id),
         Task_Name: task.name,
         Task_Category: task.domain,
         Period: period,
@@ -195,12 +209,22 @@ export function summaryRows(s: SessionSnapshot) {
   });
 }
 export const exportPhasesCsv = (s: SessionSnapshot) =>
-  rowsToCsv(phaseRows(s), [...Object.keys(identity(s)), 'Phase_Index', 'Phase_Type']);
+  rowsToCsv(phaseRows(s), [
+    ...Object.keys(identity(s)),
+    'Phase_Index',
+    'Phase_Type',
+    'Task_Index',
+    'Task_ID',
+    'Task_Code',
+    'Task_Name',
+    'Task_Category',
+  ]);
 export const exportSummaryCsv = (s: SessionSnapshot) =>
   rowsToCsv(summaryRows(s), [
     ...Object.keys(identity(s)),
     'Task_Index',
     'Task_ID',
+    'Task_Code',
     'Task_Name',
     'Task_Category',
     'Period',

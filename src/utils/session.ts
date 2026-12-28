@@ -1,4 +1,4 @@
-import type { Settings } from '../config/protocol';
+import { taskCode, type Settings } from '../config/protocol';
 import type { PhaseDefinition, ResponseValue, TaskDefinition, TrialDefinition } from '../types';
 import { formatRecvJST } from './time';
 
@@ -426,6 +426,8 @@ export class SessionEngine {
       Protocol_Version: this.protocolVersion,
       Task_Name: task?.name ?? '',
       Task_ID: task?.id ?? '',
+      Task_Code: taskCode(task?.id),
+      Task_Category: task?.domain ?? '',
       Event: type,
       RecvJST: formatRecvJST(new Date(epoch)),
       RecvEpoch_ms: epoch,

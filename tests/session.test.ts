@@ -434,7 +434,7 @@ import {
 } from '../src/config/protocol';
 import { phaseRows, summaryRows } from '../src/utils/export';
 
-test('v4 counterbalance: positions, directed neighbours, pair order and domain runs', () => {
+test('v5 counterbalance: positions, directed neighbours, pair order and domain runs', () => {
   const codes = Object.values(ORDERS);
   assert.equal(new Set(codes).size, 12);
   for (const code of codes) {
@@ -454,7 +454,7 @@ test('v4 counterbalance: positions, directed neighbours, pair order and domain r
       }
   }
 });
-test('v4 all schedules match recorded phases at every boundary', () => {
+test('v5 all schedules match recorded phases at every boundary', () => {
   for (const [order, code] of Object.entries(ORDERS)) {
     const settings = validateSettings({ ...defaults, order });
     const tasks = decode(code);
@@ -538,4 +538,107 @@ test('invalid settings cannot be replayed', () => {
     { mode: 'custom', custom: '' },
   ])
     assert.throws(() => validateSettings({ ...defaults, order: 'S02', ...patch }));
+});
+
+import { taskCode, createPracticeTask } from '../src/config/protocol';
+import { exportPhasesCsv, exportSummaryCsv } from '../src/utils/export';
+
+test('v5 codes identify the same six tasks regardless of presentation position', () => {
+  const ids = [
+    'landmark',
+    'cube-folding',
+    'dots-in-space',
+    'letter-fluency',
+    'verb-generation',
+    'semantic-decision',
+  ];
+  assert.deepEqual(
+    decode('ABCDEF').map((t) => t.id),
+    ids,
+  );
+  assert.equal(ids.map(taskCode).join(''), 'ABCDEF');
+  assert.deepEqual(
+    decode('ABCDEF').map((t) => t.domain),
+    ['spatial', 'spatial', 'spatial', 'language', 'language', 'language'],
+  );
+  const prior = [
+    'CBDAEF',
+    'ABDECF',
+    'BFACDE',
+    'FEADBC',
+    'ADFCEB',
+    'EAFBCD',
+    'CABEFD',
+    'BECFDA',
+    'DCBFAE',
+    'FCEDBA',
+    'EDCAFB',
+    'DFEBAC',
+  ];
+  const oldIds = [ids[0], ids[3], ids[1], ids[4], ids[2], ids[5]];
+  prior.forEach((code, i) => {
+    const key = 'S' + String(i + 1).padStart(2, '0');
+    assert.deepEqual(
+      decode(ORDERS[key]).map((t) => t.id),
+      [...code].map((c) => oldIds['ABCDEF'.indexOf(c)]),
+    );
+  });
+  assert.throws(() => validateSettings({ ...defaults, mode: 'custom', version: '2026-12-28.v4' }));
+});
+
+test('v5 records and all four CSVs use stable codes including rest and pre-task phases', () => {
+  const settings = { ...defaults, order: 'S01', useInstruction: true };
+  const session = new SessionEngine({
+    participantId: 'P01',
+    tasks: decode(ORDERS.S01),
+    mode: 'sequence',
+    settings,
+    ...timing(settings),
+  });
+  session.start(0, epoch);
+  for (const segment of session.phases) session.tick(segment.endMs, epoch + segment.endMs);
+  const s = session.exportSnapshot();
+  const phases = phaseRows(s);
+  assert.deepEqual(
+    phases.slice(0, 2).map((r) => r.Task_Code),
+    ['', ''],
+  );
+  assert.equal(
+    phases
+      .slice(2)
+      .map((r) => r.Task_Code)
+      .join(''),
+    'BBBDDDEEEAAACCCFFF',
+  );
+  assert.equal(
+    summaryRows(s)
+      .filter((r) => r.Period === 'All')
+      .map((r) => r.Task_Code)
+      .join(''),
+    'BDEACF',
+  );
+  for (const row of [...s.trials, ...s.events]) assert.equal(row.Task_Code, taskCode(row.Task_ID));
+  for (const csv of [exportTrialsCsv, exportEventsCsv, exportPhasesCsv, exportSummaryCsv]) {
+    const header = csv(s).split('\r\n')[0].split(',');
+    assert.equal(header.filter((k) => k === 'Task_Code').length, 1);
+  }
+});
+test('v4 practice history is recoded by stable ID without altering saved rows', () => {
+  const task = createPracticeTask(decode('D')[0]);
+  const session = new SessionEngine({
+    participantId: 'OLD',
+    tasks: [task],
+    mode: 'practice',
+    protocolVersion: '2026-12-28.v4',
+    restMs: 0,
+  });
+  session.start(0, epoch);
+  session.tick(task.durationMs, epoch + task.durationMs);
+  const s = session.exportSnapshot();
+  for (const row of [...s.trials, ...s.events]) delete row.Task_Code;
+  const before = JSON.stringify(s);
+  for (const csv of [exportTrialsCsv, exportEventsCsv, exportPhasesCsv, exportSummaryCsv]) {
+    assert.match(csv(s), /,letter-fluency,D,/);
+  }
+  assert.equal(JSON.stringify(s), before);
 });
