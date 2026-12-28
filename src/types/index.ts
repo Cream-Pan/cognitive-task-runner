@@ -1,6 +1,18 @@
-export type TaskId = 'landmark' | 'letter-fluency' | 'cube-folding' | 'verb-generation' | 'dots-in-space' | 'semantic-decision';
+export type TaskId =
+  'landmark' | 'letter-fluency' | 'cube-folding' | 'verb-generation' | 'dots-in-space' | 'semantic-decision';
 export type ResponseValue = 'yes' | 'no' | 'left' | 'right' | 'same' | 'different';
-export type PhaseKind = 'fixation' | 'stimulus' | 'blank' | 'retention' | 'probe' | 'response' | 'rest' | 'padding';
+export type PhaseKind =
+  | 'fixation'
+  | 'stimulus'
+  | 'blank'
+  | 'retention'
+  | 'probe'
+  | 'response'
+  | 'rest'
+  | 'padding'
+  | 'adaptation'
+  | 'baseline'
+  | 'instruction';
 
 export interface Choice {
   value: ResponseValue;
@@ -9,9 +21,18 @@ export interface Choice {
   keyLabel: string;
 }
 
-export interface CubeCell { x: number; y: number }
-export interface CubeArrow { cell: number; edge: 'top' | 'right' | 'bottom' | 'left' }
-export interface DotPoint { x: number; y: number }
+export interface CubeCell {
+  x: number;
+  y: number;
+}
+export interface CubeArrow {
+  cell: number;
+  edge: 'top' | 'right' | 'bottom' | 'left';
+}
+export interface DotPoint {
+  x: number;
+  y: number;
+}
 
 export type Stimulus =
   | { kind: 'landmark'; offsetRatio: number; linePx: number; verticalPx: number; strokePx: number }

@@ -9,15 +9,33 @@ const epoch = new Date(2026, 11, 14, 18, 5, 3, 7).getTime();
 
 function choiceTask(id: TaskId = 'landmark'): TaskDefinition {
   return {
-    id, name: id, japaneseName: '検証課題', domain: 'spatial', description: '', instructions: [], notes: [],
+    id,
+    name: id,
+    japaneseName: '検証課題',
+    domain: 'spatial',
+    description: '',
+    instructions: [],
+    notes: [],
     durationMs: 1000,
-    choices: [{ value: 'no', label: 'いいえ', key: 'KeyD', keyLabel: 'D' }, { value: 'yes', label: 'はい', key: 'KeyF', keyLabel: 'F' }],
-    trials: [1, 2].map(index => ({
-      id: `${id}-${index}`, stimulusId: `${id}-stimulus-${index}`, correctAnswer: 'yes', position: 'center',
+    choices: [
+      { value: 'no', label: 'いいえ', key: 'KeyD', keyLabel: 'D' },
+      { value: 'yes', label: 'はい', key: 'KeyF', keyLabel: 'F' },
+    ],
+    trials: [1, 2].map((index) => ({
+      id: `${id}-${index}`,
+      stimulusId: `${id}-stimulus-${index}`,
+      correctAnswer: 'yes',
+      position: 'center',
       stimulus: { kind: 'landmark', offsetRatio: 0, linePx: 600, verticalPx: 40, strokePx: 2 },
       phases: [
         { kind: 'fixation', durationMs: 100, showStimulus: false, acceptsResponse: false },
-        { kind: 'stimulus', durationMs: 200, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
+        {
+          kind: 'stimulus',
+          durationMs: 200,
+          showStimulus: true,
+          acceptsResponse: true,
+          startsResponseClock: true,
+        },
         { kind: 'blank', durationMs: 200, showStimulus: false, acceptsResponse: false },
       ],
     })),
@@ -25,7 +43,14 @@ function choiceTask(id: TaskId = 'landmark'): TaskDefinition {
 }
 
 function engine(tasks = [choiceTask()], restMs = 0): SessionEngine {
-  return new SessionEngine({ participantId: 'P01', tasks, mode: tasks.length > 1 ? 'sequence' : 'single', restMs, sessionId: 'test-session', protocolVersion: 'test-v1' });
+  return new SessionEngine({
+    participantId: 'P01',
+    tasks,
+    mode: tasks.length > 1 ? 'sequence' : 'single',
+    restMs,
+    sessionId: 'test-session',
+    protocolVersion: 'test-v1',
+  });
 }
 
 test('RecvJST uses local calendar fields with fixed-width milliseconds', () => {
@@ -38,7 +63,7 @@ test('sequences include a rest after each task including the last', () => {
   const session = engine([choiceTask('landmark'), choiceTask('cube-folding')], 180);
   assert.equal(session.durationMs, 2360);
   assert.equal(session.plannedTrialCount, 4);
-  assert.equal(session.phases.filter(phase => phase.phase.kind === 'rest').length, 2);
+  assert.equal(session.phases.filter((phase) => phase.phase.kind === 'rest').length, 2);
   session.start(0, epoch);
   for (const time of [100, 300, 500, 600, 800, 1000]) session.tick(time, epoch + time);
   assert.equal(session.view(1000).phase?.kind, 'rest');
@@ -55,9 +80,12 @@ test('sequences include a rest after each task including the last', () => {
   assert.equal(session.view(4000).sessionRemainingMs, 0);
   const snapshot = session.exportSnapshot();
   assert.equal(snapshot.trials.length, 4);
-  assert.equal(snapshot.trials.every(row => row.Status === 'no_response'), true);
-  assert.equal(snapshot.events.filter(row => row.Event === 'task_start').length, 2);
-  assert.equal(snapshot.events.filter(row => row.Event === 'task_end').length, 2);
+  assert.equal(
+    snapshot.trials.every((row) => row.Status === 'no_response'),
+    true,
+  );
+  assert.equal(snapshot.events.filter((row) => row.Event === 'task_start').length, 2);
+  assert.equal(snapshot.events.filter((row) => row.Event === 'task_end').length, 2);
   assert.equal(snapshot.events.at(-1)?.Event, 'session_end');
 });
 
@@ -81,12 +109,23 @@ test('responses are accepted only during the displayed response window and only 
   assert.equal(row.Reaction_Time_ms, 50);
   assert.equal(row.RecvJST, '2026/12/14 18:05:03.007');
   assert.equal(row.Response_RecvJST, '2026/12/14 18:05:03.157');
-  assert.equal(session.exportSnapshot().events.filter(event => event.Event === 'response').length, 1);
+  assert.equal(session.exportSnapshot().events.filter((event) => event.Event === 'response').length, 1);
 });
 
 test('a key at a trial boundary cannot become an answer to the next trial', () => {
   const task = choiceTask();
-  task.trials = task.trials.map(trial => ({ ...trial, phases: [{ kind: 'stimulus', durationMs: 500, showStimulus: true, acceptsResponse: true, startsResponseClock: true }] }));
+  task.trials = task.trials.map((trial) => ({
+    ...trial,
+    phases: [
+      {
+        kind: 'stimulus',
+        durationMs: 500,
+        showStimulus: true,
+        acceptsResponse: true,
+        startsResponseClock: true,
+      },
+    ],
+  }));
   const session = engine([task]);
   session.start(0, epoch);
   assert.equal(session.answer('yes', 'KeyF', 500, epoch + 500), false);
@@ -103,7 +142,10 @@ test('a key cannot open and answer an unrendered response phase in the same call
   session.start(0, epoch);
   assert.equal(session.answer('yes', 'KeyF', 100, epoch + 100), false);
   assert.equal(session.view(100).phase?.kind, 'fixation');
-  assert.equal(session.exportSnapshot().events.some(event => event.Event === 'stimulus_onset'), false);
+  assert.equal(
+    session.exportSnapshot().events.some((event) => event.Event === 'stimulus_onset'),
+    false,
+  );
   session.tick(100, epoch + 100);
   assert.equal(session.view(100).phase?.kind, 'stimulus');
   assert.equal(session.exportSnapshot().trials[0].Response, '');
@@ -130,7 +172,7 @@ test('pause freezes the active schedule and RT, while marking the interrupted tr
   assert.equal(row.Interrupted, true);
   assert.equal(row.Status, 'interrupted');
   assert.equal(row.Interruption_Reasons, 'visibility_hidden');
-  assert.equal(snapshot.events.find(event => event.Event === 'resume')?.Pause_Duration_ms, 1000);
+  assert.equal(snapshot.events.find((event) => event.Event === 'resume')?.Pause_Duration_ms, 1000);
 });
 
 test('missed stimulus phases have skip events and no fabricated onset or reaction time', () => {
@@ -138,15 +180,15 @@ test('missed stimulus phases have skip events and no fabricated onset or reactio
   session.start(0, epoch);
   session.tick(500, epoch + 500);
   let snapshot = session.exportSnapshot();
-  assert.equal(snapshot.events.filter(event => event.Event === 'phase_skipped').length, 2);
-  assert.equal(snapshot.events.filter(event => event.Event === 'stimulus_onset').length, 0);
+  assert.equal(snapshot.events.filter((event) => event.Event === 'phase_skipped').length, 2);
+  assert.equal(snapshot.events.filter((event) => event.Event === 'stimulus_onset').length, 0);
   assert.equal(snapshot.trials[0].Status, 'interrupted');
   assert.equal(snapshot.trials[0].Stimulus_RecvJST, '');
   assert.equal(snapshot.trials[0].Reaction_Time_ms, null);
   session.tick(600, epoch + 600);
   assert.equal(session.answer('yes', 'KeyF', 650, epoch + 650), true);
   snapshot = session.exportSnapshot();
-  assert.equal(snapshot.events.filter(event => event.Event === 'stimulus_onset').length, 1);
+  assert.equal(snapshot.events.filter((event) => event.Event === 'stimulus_onset').length, 1);
   assert.equal(snapshot.trials[1].Reaction_Time_ms, 50);
 });
 
@@ -160,16 +202,28 @@ test('entirely missed trials are distinguished from observed trials without a re
   assert.equal(snapshot.trials[1].Visible_Phases, 0);
   assert.equal(snapshot.trials[1].Skipped_Phases, 3);
   assert.equal(snapshot.trials[1].Stimulus_RecvJST, '');
-  assert.equal(snapshot.events.some(event => event.Event === 'stimulus_onset'), false);
+  assert.equal(
+    snapshot.events.some((event) => event.Event === 'stimulus_onset'),
+    false,
+  );
 });
 
 test('a skipped response-clock onset cannot be answered in a later response-only phase', () => {
   const task = choiceTask();
-  task.trials = task.trials.map(trial => ({ ...trial, phases: [
-    { kind: 'fixation', durationMs: 100, showStimulus: false, acceptsResponse: false },
-    { kind: 'stimulus', durationMs: 100, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
-    { kind: 'response', durationMs: 300, showStimulus: false, acceptsResponse: true },
-  ] }));
+  task.trials = task.trials.map((trial) => ({
+    ...trial,
+    phases: [
+      { kind: 'fixation', durationMs: 100, showStimulus: false, acceptsResponse: false },
+      {
+        kind: 'stimulus',
+        durationMs: 100,
+        showStimulus: true,
+        acceptsResponse: true,
+        startsResponseClock: true,
+      },
+      { kind: 'response', durationMs: 300, showStimulus: false, acceptsResponse: true },
+    ],
+  }));
   const session = engine([task]);
   session.start(0, epoch);
   session.tick(250, epoch + 250);
@@ -181,11 +235,20 @@ test('a skipped response-clock onset cannot be answered in a later response-only
 test('a dots probe cannot be answered when that trial memory display was skipped', () => {
   const task = choiceTask('dots-in-space');
   task.durationMs = 40_000;
-  task.trials = task.trials.map(trial => ({ ...trial, phases: [
-    { kind: 'stimulus', durationMs: 5000, showStimulus: true, acceptsResponse: false },
-    { kind: 'retention', durationMs: 10_000, showStimulus: false, acceptsResponse: false },
-    { kind: 'probe', durationMs: 5000, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
-  ] }));
+  task.trials = task.trials.map((trial) => ({
+    ...trial,
+    phases: [
+      { kind: 'stimulus', durationMs: 5000, showStimulus: true, acceptsResponse: false },
+      { kind: 'retention', durationMs: 10_000, showStimulus: false, acceptsResponse: false },
+      {
+        kind: 'probe',
+        durationMs: 5000,
+        showStimulus: true,
+        acceptsResponse: true,
+        startsResponseClock: true,
+      },
+    ],
+  }));
   const session = engine([task]);
   session.start(0, epoch);
   session.tick(5000, epoch + 5000);
@@ -203,11 +266,22 @@ test('a dots probe cannot be answered when that trial memory display was skipped
 test('severely shortened stimulus phases carry timing flags and the engineering tolerance', () => {
   const task = choiceTask();
   task.durationMs = 1500;
-  task.trials = [{ ...task.trials[0], phases: [
-    { kind: 'fixation', durationMs: 500, showStimulus: false, acceptsResponse: false },
-    { kind: 'stimulus', durationMs: 200, showStimulus: true, acceptsResponse: true, startsResponseClock: true },
-    { kind: 'response', durationMs: 800, showStimulus: false, acceptsResponse: true },
-  ] }];
+  task.trials = [
+    {
+      ...task.trials[0],
+      phases: [
+        { kind: 'fixation', durationMs: 500, showStimulus: false, acceptsResponse: false },
+        {
+          kind: 'stimulus',
+          durationMs: 200,
+          showStimulus: true,
+          acceptsResponse: true,
+          startsResponseClock: true,
+        },
+        { kind: 'response', durationMs: 800, showStimulus: false, acceptsResponse: true },
+      ],
+    },
+  ];
   const session = engine([task]);
   session.start(0, epoch);
   session.tick(699, epoch + 699);
@@ -218,7 +292,7 @@ test('severely shortened stimulus phases carry timing flags and the engineering 
   assert.match(row.Interruption_Reasons, /timing_delay/);
   assert.equal(row.Timing_Tolerance_ms, 50);
   assert.equal(snapshot.config.environment.timingToleranceMs, TIMING_TOLERANCE_MS);
-  const end = snapshot.events.find(event => event.Event === 'phase_end' && event.Phase === 'stimulus');
+  const end = snapshot.events.find((event) => event.Event === 'phase_end' && event.Phase === 'stimulus');
   assert.equal(end?.Actual_Phase_Duration_ms, 17);
   assert.equal(end?.Phase_Duration_Deviation_ms, -183);
   assert.equal(session.view(716).canAnswer, true);
@@ -239,7 +313,12 @@ test('timing deviations exactly at the detection tolerance do not trigger the fl
 test('covert tasks finish without inventing correctness or a response', () => {
   const task = choiceTask('letter-fluency');
   task.choices = [];
-  task.trials = task.trials.map(trial => ({ ...trial, correctAnswer: null, stimulus: { kind: 'letter-fluency', letter: 'し' }, phases: [{ kind: 'stimulus', durationMs: 500, showStimulus: true, acceptsResponse: false }] }));
+  task.trials = task.trials.map((trial) => ({
+    ...trial,
+    correctAnswer: null,
+    stimulus: { kind: 'letter-fluency', letter: 'し' },
+    phases: [{ kind: 'stimulus', durationMs: 500, showStimulus: true, acceptsResponse: false }],
+  }));
   const session = engine([task]);
   session.start(0, epoch);
   session.tick(500, epoch + 500);
@@ -272,16 +351,22 @@ test('pausing or aborting after a scheduled boundary does not fabricate a new on
   paused.start(0, epoch);
   paused.pause('window_blur', 150, epoch + 150);
   assert.equal(paused.view(150).phase?.kind, 'fixation');
-  assert.equal(paused.exportSnapshot().events.some(event => event.Event === 'stimulus_onset'), false);
+  assert.equal(
+    paused.exportSnapshot().events.some((event) => event.Event === 'stimulus_onset'),
+    false,
+  );
   paused.resume(250, epoch + 250);
   paused.tick(250, epoch + 250);
-  assert.equal(paused.exportSnapshot().events.filter(event => event.Event === 'stimulus_onset').length, 1);
+  assert.equal(paused.exportSnapshot().events.filter((event) => event.Event === 'stimulus_onset').length, 1);
 
   const aborted = engine();
   aborted.start(0, epoch);
   aborted.abort(150, epoch + 150);
   assert.equal(aborted.state, 'aborted');
-  assert.equal(aborted.exportSnapshot().events.some(event => event.Event === 'stimulus_onset'), false);
+  assert.equal(
+    aborted.exportSnapshot().events.some((event) => event.Event === 'stimulus_onset'),
+    false,
+  );
 });
 
 test('wall-clock corrections change RecvJST but never change the active clock or RT', () => {
@@ -296,7 +381,13 @@ test('wall-clock corrections change RecvJST but never change the active clock or
 });
 
 test('snapshots contain the full immutable stimulus plan and environment', () => {
-  const session = new SessionEngine({ participantId: 'P01', tasks: [choiceTask()], mode: 'single', restMs: 0, environment: { viewportWidth: 1440, timeZone: 'Asia/Tokyo' } });
+  const session = new SessionEngine({
+    participantId: 'P01',
+    tasks: [choiceTask()],
+    mode: 'single',
+    restMs: 0,
+    environment: { viewportWidth: 1440, timeZone: 'Asia/Tokyo' },
+  });
   session.start(0, epoch);
   const snapshot = session.exportSnapshot();
   assert.equal(snapshot.config.environment.viewportWidth, 1440);
@@ -330,4 +421,121 @@ test('inconsistent task duration is rejected before a session can start', () => 
   const task = choiceTask();
   task.durationMs = 2000;
   assert.throws(() => engine([task]), /課題時間と一致しません/);
+});
+
+import {
+  ORDERS,
+  defaults,
+  letters,
+  decode,
+  validateSettings,
+  timing,
+  schedule,
+} from '../src/config/protocol';
+import { phaseRows, summaryRows } from '../src/utils/export';
+
+test('v4 counterbalance: positions, directed neighbours, pair order and domain runs', () => {
+  const codes = Object.values(ORDERS);
+  assert.equal(new Set(codes).size, 12);
+  for (const code of codes) {
+    assert.equal([...code].sort().join(''), letters);
+    const domains = decode(code)
+      .map((t) => t.domain[0])
+      .join('');
+    assert.doesNotMatch(domains, /sss|lll/);
+    assert.equal([...domains].filter((x, i) => i && domains[i - 1] !== x).length, 3);
+  }
+  for (const a of letters) {
+    for (let i = 0; i < 6; i++) assert.equal(codes.filter((c) => c[i] === a).length, 2);
+    for (const b of letters)
+      if (a !== b) {
+        assert.equal(codes.filter((c) => c.includes(a + b)).length, 2);
+        assert.equal(codes.filter((c) => c.indexOf(a) < c.indexOf(b)).length, 6);
+      }
+  }
+});
+test('v4 all schedules match recorded phases at every boundary', () => {
+  for (const [order, code] of Object.entries(ORDERS)) {
+    const settings = validateSettings({ ...defaults, order });
+    const tasks = decode(code);
+    const plan = schedule(settings, tasks);
+    const session = new SessionEngine({
+      participantId: 'P',
+      mode: 'sequence',
+      tasks,
+      settings,
+      orderId: order,
+      ...timing(settings),
+    });
+    assert.equal(session.durationMs, 4500000);
+    session.start(0, epoch);
+    for (const segment of session.phases) session.tick(segment.endMs, epoch + segment.endMs);
+    const data = session.exportSnapshot();
+    assert.equal(data.status, 'completed');
+    const phases = phaseRows(data);
+    assert.equal(phases.length, 14);
+    assert.equal(phases.at(-1)?.Phase_Type, 'Final_Rest');
+    assert.deepEqual(
+      phases.map((p) => [p.Start_Epoch_ms, p.End_Epoch_ms]),
+      plan.map((p) => [epoch + p.start, epoch + p.end]),
+    );
+    assert.deepEqual(
+      phases.filter((p) => p.Phase_Type === 'Task').map((p) => p.Task_ID),
+      tasks.map((t) => t.id),
+    );
+    assert.equal(data.events.filter((e) => e.Event === 'final_rest_end').length, 1);
+    assert.equal(data.events.filter((e) => e.Event === 'task_start').length, 6);
+    assert.equal(
+      data.events.some((e) => e.Event === 'stimulus_onset' && e.ActiveElapsed_ms < 900000),
+      false,
+    );
+    const summary = summaryRows(data);
+    assert.equal(summary.length, 18);
+    assert.equal(summary.find((r) => r.Task_ID === 'cube-folding')?.Timeouts, 1);
+    assert.equal(summary.find((r) => r.Task_ID === 'letter-fluency')?.Responses, null);
+  }
+});
+test('linked or independent rest, instructions and paused abort', () => {
+  const settings = {
+    ...defaults,
+    order: 'S01',
+    rest: 23,
+    final: 71,
+    linked: false,
+    useAdaptation: false,
+    useInstruction: true,
+  };
+  const tasks = decode('CB');
+  const session = new SessionEngine({
+    participantId: 'P',
+    mode: 'sequence',
+    tasks,
+    settings,
+    ...timing(settings),
+  });
+  assert.equal(session.durationMs, 1304000);
+  assert.equal(timing({ ...settings, linked: true }).finalRestMs, 23000);
+  assert.ok(Object.values(timing(settings, true)).every((n) => n === 0));
+  session.start(0, epoch);
+  session.tick(600000, epoch + 600000);
+  session.pause('manual', 601000, epoch + 601000);
+  session.abort(603000, epoch + 603000);
+  const rows = phaseRows(session.exportSnapshot());
+  assert.equal(rows[1].Phase_Type, 'Instruction');
+  assert.equal(rows[1].Active_Duration_s, 1);
+  assert.equal(rows[1].Pause_Duration_s, 2);
+  assert.equal(rows[1].Status, 'aborted');
+});
+test('invalid settings cannot be replayed', () => {
+  for (const patch of [
+    { order: '' },
+    { order: 'S13' },
+    { custom: 'ABCDA' },
+    { version: 'v3' },
+    { sessionNumber: 1.5 },
+    { rest: -1 },
+    { baseline: null },
+    { mode: 'custom', custom: '' },
+  ])
+    assert.throws(() => validateSettings({ ...defaults, order: 'S02', ...patch }));
 });

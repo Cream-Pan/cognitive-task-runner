@@ -35,3 +35,44 @@
 .practice-links{display:flex;gap:10px;align-items:center}
 @media(max-width:1300px){.practice-steps li{flex-direction:column;text-align:center}.practice-actions{align-items:flex-start;flex-direction:column;gap:12px}}
 @media(max-width:999px){.instructions-layout{grid-template-columns:1fr}.preflight-panel{position:static}.practice-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.practice-links{flex-wrap:wrap}.instructions-layout .preflight-panel{order:-1}.guided-layout .preflight-panel{order:0}}
+
+/* Session planning */
+.planner{padding:20px;background:white;border:1px solid var(--border);border-radius:12px;margin-bottom:18px;font-size:13px;color:#334d43}
+.plan-title,.planline,.orderbox>div,.file28{display:flex;align-items:center;gap:9px}
+.plan-title,.file28{justify-content:space-between}
+.plan-title h2,.plan-title b{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.plan-grid{display:grid;grid-template-columns:minmax(185px,1fr) minmax(248px,1.2fr);gap:24px;margin-top:14px}
+.planner label,.options28 label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:550;margin:10px 0}
+.planner select,.options28 select,.planner input[type=number],.options28 input[type=number]{padding:7px 5px;background:white;border:1px solid #ced9d2;border-radius:6px;color:#233f34;min-width:0}
+.planner select,.options28 select,.options28 input[type=number]{flex:1}
+.planner input[type=checkbox],.options28 input{accent-color:#31654e}
+.planner p,.options28 p{font-size:12px;line-height:1.65;color:#61746f;margin:10px 0}
+.planner p[role=status]{color:#975023}
+.timefield{display:flex;align-items:center;gap:3px;margin:5px 0;font-size:11px}
+.timefield label{flex:1}
+.timefield input[type=number]{width:52px;font-variant-numeric:tabular-nums}
+.timefield input:disabled{opacity:.45}
+.orderbox>div{margin:5px 0;min-height:25px}
+.orderbox b{color:white;width:22px;text-align:center;border-radius:5px;font-size:11px;padding:3px}
+.orderbox span,.planline span{flex:1}
+.orderbox button{padding:2px 6px;background:#edf3ed;border-radius:4px}
+.orderbox button:disabled{opacity:.3}
+.timebar{display:flex;gap:2px;height:14px;margin:12px 0;border-radius:5px;overflow:hidden}
+.seg{background:#a2aea9;min-width:2px}
+.seg.language{background:#795b9e}
+.seg.spatial{background:#337563}
+.seg.baseline{background:#436da4}
+.seg.final{background:#94c4e5}
+.seg.instruction{background:#cba459}
+.planner summary,.file28 label,.file28 button{cursor:pointer;color:#31654e;font-size:13px;font-weight:600}
+.file28{border-top:1px solid #e2e9e4;margin-top:15px}
+.planline{padding:6px 0;border-bottom:1px solid #edf2ee}
+.planline i{width:9px;height:9px;border-radius:50%}
+.planner table{white-space:nowrap}
+.options28{grid-column:1/-1}
+.minimal28 .run-topbar,.minimal28 .run-meta,.minimal28 .run-footer,.minimal28 .phase-indicator,.minimal28 .response-hint,.minimal28 .covert-hint{display:none}
+.minimal28 .run-stimulus-wrap{position:absolute;top:50%;left:50%;transform:translate(-50%,-240px);margin:0}
+.minimal28 .stimulus-stage{margin:0}
+.response-button[data-active=true]:disabled{opacity:1;cursor:default}
+.storage28{position:fixed;top:5px;background:#fff2db;color:#893324;padding:10px;z-index:10}
+@media(max-width:1180px){.plan-grid{grid-template-columns:1fr;gap:10px}}
